@@ -1,0 +1,1162 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Suivi Météo Tunisie</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --navy:   #0b1120;
+    --navy2:  #111827;
+    --navy3:  #1c2a3e;
+    --navy4:  #243347;
+    --border: rgba(255,255,255,0.07);
+    --text:   #e2e8f0;
+    --muted:  #64748b;
+    --dim:    #334155;
+
+    --n2:    #3b82f6;   /* 2024 – bleu */
+    --n1:    #22d3ee;   /* 2025 – cyan */
+    --act:   #a78bfa;   /* actuel 2026 – violet */
+    --prev:  #fb923c;   /* prévision – orange */
+    --diff:  #f472b6;   /* différentiel – rose */
+    --green: #34d399;
+    --red:   #f87171;
+
+    --cell-h: 34px;
+    --radius: 10px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--navy);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── HEADER ── */
+  header {
+    background: var(--navy2);
+    border-bottom: 1px solid var(--border);
+    padding: 0 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 64px;
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo { display:flex; align-items:center; gap:12px; }
+  .logo-icon {
+    width:36px; height:36px; border-radius:8px;
+    background: linear-gradient(135deg, #3b82f6 0%, #fb923c 100%);
+    display:flex; align-items:center; justify-content:center;
+    font-size:18px;
+  }
+  .logo-text { font-size:17px; font-weight:700; letter-spacing:-.3px; }
+  .logo-sub  { font-size:11px; color:var(--muted); font-family:'DM Mono',monospace; }
+
+  .header-right { display:flex; align-items:center; gap:12px; }
+
+  /* ── CONTRÔLES MOIS ── */
+  .month-nav {
+    display:flex; align-items:center; gap:6px;
+    background:var(--navy3); border:1px solid var(--border);
+    border-radius:var(--radius); padding:4px;
+  }
+  .nav-btn {
+    background:none; border:none; color:var(--muted);
+    width:28px; height:28px; border-radius:6px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    font-size:14px; transition:.15s;
+  }
+  .nav-btn:hover { background:var(--navy4); color:var(--text); }
+  .month-label {
+    font-family:'DM Mono',monospace; font-size:13px;
+    color:var(--text); padding:0 8px; min-width:110px; text-align:center;
+  }
+
+  .refresh-btn {
+    background:var(--navy3); border:1px solid var(--border);
+    color:var(--text); padding:0 16px; height:36px; border-radius:var(--radius);
+    cursor:pointer; font-family:'Syne',sans-serif; font-size:13px;
+    font-weight:600; display:flex; align-items:center; gap:6px;
+    transition:.15s;
+  }
+  .refresh-btn:hover { background:var(--navy4); border-color:rgba(255,255,255,.15); }
+  .refresh-btn.loading .spin { animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .export-btn {
+    background: linear-gradient(135deg,#3b82f6,#6366f1);
+    border:none; color:#fff; padding:0 16px; height:36px;
+    border-radius:var(--radius); cursor:pointer;
+    font-family:'Syne',sans-serif; font-size:13px; font-weight:600;
+    display:flex; align-items:center; gap:6px; transition:.15s;
+  }
+  .export-btn:hover { opacity:.88; }
+
+  /* ── STATUS BAR ── */
+  .status-bar {
+    background:var(--navy2); border-bottom:1px solid var(--border);
+    padding:8px 28px; display:flex; align-items:center; gap:24px;
+    font-family:'DM Mono',monospace; font-size:11px; color:var(--muted);
+  }
+  .status-dot {
+    width:6px; height:6px; border-radius:50%; display:inline-block;
+    margin-right:6px;
+  }
+  .status-dot.ok { background:var(--green); }
+  .status-dot.loading { background:var(--prev); animation:pulse .8s ease-in-out infinite; }
+  .status-dot.error { background:var(--red); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── KPI CARDS ── */
+  .kpi-strip {
+    display:grid; grid-template-columns:repeat(7, 1fr);
+    gap:12px; padding:20px 28px; border-bottom:1px solid var(--border);
+  }
+  .kpi-card {
+    background:var(--navy2); border:1px solid var(--border);
+    border-radius:var(--radius); padding:14px 16px;
+    cursor:pointer; transition:.2s;
+  }
+  .kpi-card:hover, .kpi-card.active {
+    border-color:rgba(251,146,60,.5);
+    background:var(--navy3);
+  }
+  .kpi-card.active { border-color:var(--prev); }
+  .kpi-city {
+    font-size:12px; font-weight:700; text-transform:uppercase;
+    letter-spacing:.8px; color:var(--muted); margin-bottom:6px;
+  }
+  .kpi-temp { font-family:'DM Mono',monospace; font-size:26px; font-weight:500; }
+  .kpi-temp .unit { font-size:13px; color:var(--muted); }
+  .kpi-diff {
+    font-family:'DM Mono',monospace; font-size:12px; margin-top:4px;
+  }
+  .pos { color:var(--red); }
+  .neg { color:var(--green); }
+  .neu { color:var(--muted); }
+
+  /* ── TABS ── */
+  .tabs {
+    display:flex; gap:0; padding:0 28px;
+    border-bottom:1px solid var(--border);
+  }
+  .tab {
+    padding:14px 20px; font-size:13px; font-weight:600;
+    color:var(--muted); cursor:pointer; border-bottom:2px solid transparent;
+    transition:.15s; display:flex; align-items:center; gap:8px;
+  }
+  .tab:hover { color:var(--text); }
+  .tab.active { color:var(--text); border-bottom-color:var(--prev); }
+  .tab-badge {
+    font-size:10px; padding:2px 6px; border-radius:4px;
+    background:var(--navy3); font-family:'DM Mono',monospace;
+  }
+
+  /* ── MAIN CONTENT ── */
+  .main { padding:20px 28px; }
+
+  /* ── CHART AREA ── */
+  .chart-row {
+    display:grid; grid-template-columns:2fr 1fr;
+    gap:16px; margin-bottom:20px;
+  }
+  .chart-card {
+    background:var(--navy2); border:1px solid var(--border);
+    border-radius:var(--radius); padding:16px;
+  }
+  .chart-title {
+    font-size:12px; font-weight:700; text-transform:uppercase;
+    letter-spacing:.8px; color:var(--muted); margin-bottom:14px;
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  .chart-legend {
+    display:flex; gap:16px; font-size:11px;
+    font-family:'DM Mono',monospace;
+  }
+  .leg-dot {
+    width:8px; height:8px; border-radius:50%; display:inline-block;
+    margin-right:5px;
+  }
+
+  /* ── DATA TABLE ── */
+  .table-wrap { overflow-x:auto; }
+  .data-table {
+    width:100%; border-collapse:collapse;
+    font-family:'DM Mono',monospace; font-size:12px;
+  }
+  .data-table thead tr {
+    background:var(--navy3); position:sticky; top:64px;
+  }
+  .data-table th {
+    padding:10px 12px; text-align:center; font-size:10px;
+    font-weight:500; color:var(--muted); letter-spacing:.5px;
+    text-transform:uppercase; border-bottom:1px solid var(--border);
+    white-space:nowrap;
+  }
+  .data-table th.city-header {
+    background:var(--navy4); color:var(--text); font-size:11px;
+    font-weight:700; letter-spacing:.8px; text-transform:uppercase;
+    border-left:2px solid var(--navy);
+  }
+  .data-table th.sub {
+    font-size:10px; padding:6px 10px;
+  }
+  .data-table td {
+    padding:7px 12px; text-align:center;
+    border-bottom:1px solid var(--border);
+    transition:.1s;
+  }
+  .data-table tr:hover td { background:rgba(255,255,255,.025); }
+  .data-table td.date-cell {
+    font-weight:500; color:var(--text); white-space:nowrap;
+    font-size:11px;
+  }
+  .data-table td.sep { width:12px; background:var(--navy); padding:0; }
+
+  /* Couleurs colonnes */
+  .col-n2   { color:var(--n2); }
+  .col-n1   { color:var(--n1); }
+  .col-act  { color:var(--act); font-weight:500; }
+  .col-prev { color:var(--prev); font-weight:500; }
+  .col-diff { font-weight:500; }
+  .col-moy  { color:var(--diff); font-size:11px; }
+
+  /* Bandes de week-end */
+  .weekend td { background:rgba(255,255,255,.015); }
+  .today td   { background:rgba(251,146,60,.08); }
+  .today td.date-cell { color:var(--prev); }
+
+  /* Heatmap couleur température */
+  .heat-cold   { color:#93c5fd; }
+  .heat-cool   { color:#67e8f9; }
+  .heat-mild   { color:#86efac; }
+  .heat-warm   { color:#fde68a; }
+  .heat-hot    { color:#fca5a5; }
+  .heat-vhot   { color:#f87171; }
+
+  /* ── LOADER SKELETON ── */
+  .skeleton { animation:shimmer 1.2s ease-in-out infinite; }
+  @keyframes shimmer {
+    0%,100%{opacity:.3} 50%{opacity:.7}
+  }
+
+  /* ── FOOTER ── */
+  footer {
+    text-align:center; padding:20px;
+    font-size:11px; color:var(--dim);
+    font-family:'DM Mono',monospace;
+    border-top:1px solid var(--border);
+  }
+
+  /* ── RESPONSIVE ── */
+  @media(max-width:1200px){
+    .kpi-strip{ grid-template-columns:repeat(4,1fr); }
+  }
+  @media(max-width:800px){
+    .kpi-strip{ grid-template-columns:repeat(2,1fr); }
+    .chart-row{ grid-template-columns:1fr; }
+    header{ padding:0 14px; }
+    .main{ padding:14px; }
+    .kpi-strip{ padding:14px; }
+  }
+
+  /* ── TOOLTIP ── */
+  .tt {
+    position:fixed; background:var(--navy3);
+    border:1px solid var(--border); border-radius:8px;
+    padding:8px 12px; font-size:11px; font-family:'DM Mono',monospace;
+    pointer-events:none; display:none; z-index:999;
+    box-shadow:0 8px 24px rgba(0,0,0,.4);
+  }
+</style>
+</head>
+<body>
+
+<!-- ── HEADER ── -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">🌡</div>
+    <div>
+      <div class="logo-text">Météo Tunisie</div>
+      <div class="logo-sub">Open-Meteo API · Actualisation automatique</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="month-nav">
+      <button class="nav-btn" onclick="changeMonth(-1)">&#8249;</button>
+      <span class="month-label" id="monthLabel">—</span>
+      <button class="nav-btn" onclick="changeMonth(1)">&#8250;</button>
+    </div>
+    <button class="refresh-btn" id="refreshBtn" onclick="loadAll()">
+      <span class="spin" id="spinIcon">↻</span> Actualiser
+    </button>
+    <button class="export-btn" onclick="exportExcel()" id="excelBtn">
+      <span id="xlsxIcon">↓</span> Excel
+    </button>
+  </div>
+</header>
+
+<!-- ── STATUS BAR ── -->
+<div class="status-bar">
+  <span><span class="status-dot" id="statusDot"></span><span id="statusText">Chargement…</span></span>
+  <span id="statusDate">—</span>
+  <span id="statusSource">Open-Meteo Archive + Forecast</span>
+</div>
+
+<!-- ── KPI STRIP ── -->
+<div class="kpi-strip" id="kpiStrip">
+  <!-- Rempli par JS -->
+</div>
+
+<!-- ── TABS ── -->
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('t13')" id="tab-t13">
+    Température 13h <span class="tab-badge">7 villes</span>
+  </div>
+  <div class="tab" onclick="switchTab('tmin')" id="tab-tmin">
+    Température Min <span class="tab-badge">7 villes</span>
+  </div>
+  <div class="tab" onclick="switchTab('chart')" id="tab-chart">
+    Graphiques
+  </div>
+</div>
+
+<!-- ── MAIN ── -->
+<div class="main">
+  <!-- Tables -->
+  <div id="view-t13">
+    <div class="table-wrap">
+      <table class="data-table" id="table-t13h"><thead id="thead-t13h"></thead><tbody id="tbody-t13h"></tbody></table>
+    </div>
+  </div>
+  <div id="view-tmin" style="display:none">
+    <div class="table-wrap">
+      <table class="data-table" id="table-tmin"><thead id="thead-tmin"></thead><tbody id="tbody-tmin"></tbody></table>
+    </div>
+  </div>
+  <!-- Charts -->
+  <div id="view-chart" style="display:none">
+    <div class="chart-row">
+      <div class="chart-card">
+        <div class="chart-title">
+          Température 13h — <span id="chartCityLabel">Tunis</span>
+          <div class="chart-legend">
+            <span><span class="leg-dot" style="background:var(--n2)"></span>N-2</span>
+            <span><span class="leg-dot" style="background:var(--n1)"></span>N-1</span>
+            <span><span class="leg-dot" style="background:var(--act)"></span>Actuel</span>
+            <span><span class="leg-dot" style="background:var(--prev)"></span>Prévision</span>
+          </div>
+        </div>
+        <canvas id="chart13h" height="220"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Différentiel moyen / ville</div>
+        <canvas id="chartDiff" height="220"></canvas>
+      </div>
+    </div>
+    <div class="chart-row">
+      <div class="chart-card">
+        <div class="chart-title">
+          Température Min — <span id="chartCityLabel2">Tunis</span>
+          <div class="chart-legend">
+            <span><span class="leg-dot" style="background:var(--n2)"></span>N-2</span>
+            <span><span class="leg-dot" style="background:var(--n1)"></span>N-1</span>
+            <span><span class="leg-dot" style="background:var(--act)"></span>Actuel</span>
+            <span><span class="leg-dot" style="background:var(--prev)"></span>Prévision</span>
+          </div>
+        </div>
+        <canvas id="chartMin" height="220"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Heatmap prévisions 13h</div>
+        <canvas id="chartHeat" height="220"></canvas>
+      </div>
+    </div>
+    <!-- Sélecteur de ville pour les graphiques -->
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+      <span style="font-size:11px;color:var(--muted);margin-right:4px;line-height:28px;">Ville :</span>
+    </div>
+    <div id="cityBtns" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"></div>
+  </div>
+</div>
+
+<footer>
+  Données : <a href="https://open-meteo.com" target="_blank" style="color:var(--n2)">Open-Meteo</a> (archive + prévisions J+16) · 
+  Villes : Tunis · Kairouan · Sfax · Sousse · Béja · Kasserine · Médenine ·
+  Mise à jour automatique à chaque ouverture
+</footer>
+
+<div class="tt" id="tooltip"></div>
+
+<script>
+// ─────────────────────────────────────────────────
+//  CONFIG
+// ─────────────────────────────────────────────────
+const VILLES = [
+  {nom:"tunis",     label:"Tunis",     lat:36.8065, lon:10.1815},
+  {nom:"kairouan",  label:"Kairouan",  lat:35.6712, lon:10.1002},
+  {nom:"sfax",      label:"Sfax",      lat:34.7406, lon:10.7603},
+  {nom:"sousse",    label:"Sousse",    lat:35.8256, lon:10.6369},
+  {nom:"beja",      label:"Béja",      lat:36.7256, lon: 9.1817},
+  {nom:"kasserine", label:"Kasserine", lat:35.1667, lon: 8.8333},
+  {nom:"medenine",  label:"Médenine",  lat:33.3549, lon:10.5055},
+];
+
+const NOM_MOIS = ["Janvier","Février","Mars","Avril","Mai","Juin",
+                  "Juillet","Août","Septembre","Octobre","Novembre","Décembre"];
+const JOURS    = ["Dim","Lun","Mar","Mer","Jeu","Ven","Sam"];
+
+// ─────────────────────────────────────────────────
+//  STATE
+// ─────────────────────────────────────────────────
+let curMois, curAnnee, today, allData = {}, charts = {};
+
+function init() {
+  today = new Date();
+  curMois  = today.getMonth() + 1;
+  curAnnee = today.getFullYear();
+  updateMonthLabel();
+  loadAll();
+}
+
+function changeMonth(delta) {
+  curMois += delta;
+  if (curMois > 12) { curMois = 1; curAnnee++; }
+  if (curMois < 1)  { curMois = 12; curAnnee--; }
+  updateMonthLabel();
+  loadAll();
+}
+
+function updateMonthLabel() {
+  document.getElementById('monthLabel').textContent =
+    `${NOM_MOIS[curMois-1]} ${curAnnee}`;
+}
+
+// ─────────────────────────────────────────────────
+//  API CALLS
+// ─────────────────────────────────────────────────
+function daysInMonth(m, y) { return new Date(y, m, 0).getDate(); }
+function fmt(d) { return d.toISOString().slice(0,10); }
+
+async function fetchArchive(lat, lon, annee, mois, nb) {
+  const debut = fmt(new Date(annee, mois-1, 1));
+  const fin   = fmt(new Date(annee, mois-1, nb));
+  const url   = `https://archive-api.open-meteo.com/v1/archive`
+    + `?latitude=${lat}&longitude=${lon}`
+    + `&start_date=${debut}&end_date=${fin}`
+    + `&hourly=temperature_2m&daily=temperature_2m_min`
+    + `&timezone=Africa%2FTunis`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Archive ${annee}/${mois}`);
+  return r.json();
+}
+
+async function fetchForecast(lat, lon, mois, annee, nb) {
+  // past_days=31 + forecast_days=16 couvre tout le mois courant (passé + futur)
+  const fin = fmt(new Date(annee, mois-1, nb));
+  const url = `https://api.open-meteo.com/v1/forecast`
+    + `?latitude=${lat}&longitude=${lon}`
+    + `&end_date=${fin}`
+    + `&hourly=temperature_2m&daily=temperature_2m_min`
+    + `&timezone=Africa%2FTunis&forecast_days=16&past_days=31`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Forecast ${mois}/${annee}`);
+  const data = await r.json();
+  // L'API renvoie à partir de (aujourd'hui - 31j). On réaligne sur le 1er du mois.
+  const debut1er = fmt(new Date(annee, mois-1, 1));
+  const times = data.hourly.time;                // ex: ["2026-02-10T00:00", ...]
+  const offsetH = times.findIndex(t => t.startsWith(debut1er));
+  const timesD  = data.daily.time;
+  const offsetD = timesD.findIndex(t => t === debut1er);
+  if (offsetH < 0) return data; // fallback : données non alignées, on renvoie brut
+  // Réaligner hourly et daily sur le 1er du mois
+  data.hourly.temperature_2m = data.hourly.temperature_2m.slice(offsetH, offsetH + nb*24);
+  data.daily.temperature_2m_min = data.daily.temperature_2m_min.slice(
+    offsetD >= 0 ? offsetD : 0,
+    (offsetD >= 0 ? offsetD : 0) + nb
+  );
+  return data;
+}
+
+function ext13h(data, nb) {
+  const h = data.hourly.temperature_2m;
+  return Array.from({length:nb}, (_,j) => {
+    const v = h[j*24+13];
+    return (v != null) ? Math.round(v) : null;
+  });
+}
+function extMin(data, nb) {
+  const m = data.daily.temperature_2m_min;
+  return Array.from({length:nb}, (_,j) => {
+    const v = m[j];
+    return (v != null) ? Math.round(v) : null;
+  });
+}
+
+async function collectVille(ville, mois, annee, nb, todayDate) {
+  const lat = ville.lat, lon = ville.lon;
+  const safe = async fn => { try { return await fn(); } catch { return null; } };
+
+  const [d24, d25, dPrev] = await Promise.all([
+    safe(()=> fetchArchive(lat, lon, annee-2, mois, nb)),
+    safe(()=> fetchArchive(lat, lon, annee-1, mois, nb)),
+    safe(()=> fetchForecast(lat, lon, mois, annee, nb)),
+  ]);
+
+  const memesMois = (todayDate.getMonth()+1 === mois && todayDate.getFullYear() === annee);
+  let dAct = null;
+  if (memesMois && todayDate.getDate() > 1) {
+    const nbP = Math.min(todayDate.getDate()-1, nb);
+    const finP = fmt(new Date(annee, mois-1, nbP));
+    dAct = await safe(()=> fetchArchive(lat, lon, annee, mois, nbP));
+  } else if (!memesMois) {
+    dAct = await safe(()=> fetchArchive(lat, lon, annee, mois, nb));
+  }
+
+  const t13_n2 = d24  ? ext13h(d24,  nb) : Array(nb).fill(null);
+  const tm_n2  = d24  ? extMin(d24,  nb) : Array(nb).fill(null);
+  const t13_n1 = d25  ? ext13h(d25,  nb) : Array(nb).fill(null);
+  const tm_n1  = d25  ? extMin(d25,  nb) : Array(nb).fill(null);
+  const t13_pr = dPrev? ext13h(dPrev,nb) : Array(nb).fill(null);
+  const tm_pr  = dPrev? extMin(dPrev,nb) : Array(nb).fill(null);
+
+  const t13_act = Array(nb).fill(null);
+  const tm_act  = Array(nb).fill(null);
+  if (dAct) {
+    const nbFilled = memesMois ? Math.min(todayDate.getDate()-1, nb) : nb;
+    const v13 = ext13h(dAct, nbFilled);
+    const vm  = extMin(dAct,  nbFilled);
+    for (let i=0;i<nbFilled;i++) { t13_act[i]=v13[i]; tm_act[i]=vm[i]; }
+  }
+
+  return { t13_n2, t13_n1, t13_act, t13_pr, tm_n2, tm_n1, tm_act, tm_pr };
+}
+
+// ─────────────────────────────────────────────────
+//  CHARGEMENT PRINCIPAL
+// ─────────────────────────────────────────────────
+async function loadAll() {
+  setStatus('loading','Chargement en cours…');
+  setRefreshLoading(true);
+  allData = {};
+
+  const nb = daysInMonth(curMois, curAnnee);
+  const todayDate = today;
+
+  try {
+    await Promise.all(VILLES.map(async v => {
+      allData[v.nom] = await collectVille(v, curMois, curAnnee, nb, todayDate);
+    }));
+    setStatus('ok',`Données à jour · ${new Date().toLocaleTimeString('fr-FR')}`);
+    document.getElementById('statusDate').textContent =
+      `${NOM_MOIS[curMois-1]} ${curAnnee} · ${nb} jours`;
+  } catch(e) {
+    setStatus('error','Erreur de connexion — vérifiez Internet');
+  }
+
+  renderKPI();
+  renderTable('t13h');
+  renderTable('tmin');
+  renderCharts();
+  setRefreshLoading(false);
+}
+
+function setStatus(type, msg) {
+  const dot  = document.getElementById('statusDot');
+  const text = document.getElementById('statusText');
+  dot.className = `status-dot ${type}`;
+  text.textContent = msg;
+}
+function setRefreshLoading(v) {
+  const btn = document.getElementById('refreshBtn');
+  btn.classList.toggle('loading', v);
+}
+
+// ─────────────────────────────────────────────────
+//  KPI STRIP
+// ─────────────────────────────────────────────────
+function renderKPI() {
+  const strip = document.getElementById('kpiStrip');
+  strip.innerHTML = '';
+  VILLES.forEach((v,i) => {
+    const d = allData[v.nom];
+    if (!d) return;
+    // Dernière valeur disponible
+    const nb = daysInMonth(curMois, curAnnee);
+    let tempAff = null, prevAff = null;
+    for (let j=nb-1;j>=0;j--) {
+      if (d.t13_act[j]!=null && tempAff==null) tempAff=d.t13_act[j];
+      if (d.t13_pr[j]!=null  && prevAff==null) prevAff=d.t13_pr[j];
+    }
+    // Différentiel moyen (prévision - N1)
+    let sum=0,cnt=0;
+    for(let j=0;j<nb;j++){
+      if(d.t13_pr[j]!=null && d.t13_n1[j]!=null){sum+=d.t13_pr[j]-d.t13_n1[j];cnt++;}
+    }
+    const moyDiff = cnt?+(sum/cnt).toFixed(1):null;
+    const diffCls = moyDiff==null?'neu':moyDiff>0?'pos':'neg';
+    const diffSign = moyDiff>0?'+':'';
+
+    const card = document.createElement('div');
+    card.className = 'kpi-card' + (i===0?' active':'');
+    card.dataset.ville = v.nom;
+    card.innerHTML = `
+      <div class="kpi-city">${v.label}</div>
+      <div class="kpi-temp">${tempAff??prevAff??'—'}<span class="unit">°C</span></div>
+      <div class="kpi-diff ${diffCls}">${moyDiff!=null?diffSign+moyDiff+'° vs 2025':'—'}</div>
+    `;
+    card.onclick = () => {
+      document.querySelectorAll('.kpi-card').forEach(c=>c.classList.remove('active'));
+      card.classList.add('active');
+      updateChartCity(v.nom, v.label);
+    };
+    strip.appendChild(card);
+  });
+}
+
+// ─────────────────────────────────────────────────
+//  TABLES
+// ─────────────────────────────────────────────────
+function heatClass(v) {
+  if (v==null) return '';
+  if (v<8)  return 'heat-cold';
+  if (v<13) return 'heat-cool';
+  if (v<18) return 'heat-mild';
+  if (v<23) return 'heat-warm';
+  if (v<28) return 'heat-hot';
+  return 'heat-vhot';
+}
+
+function renderTable(type) {
+  const isTmin = type==='tmin';
+  const thead  = document.getElementById(`thead-${type}`);
+  const tbody  = document.getElementById(`tbody-${type}`);
+  const nb     = daysInMonth(curMois, curAnnee);
+  const annee  = curAnnee;
+
+  // ── Calcul moyennes diff par ville (sur tous les jours avec données) ──
+  const moyDiff = {};
+  VILLES.forEach(v => {
+    const d = allData[v.nom]; if(!d){moyDiff[v.nom]=null;return;}
+    const arrP = isTmin ? d.tm_pr  : d.t13_pr;
+    const arrN = isTmin ? d.tm_n1  : d.t13_n1;
+    const arrA = isTmin ? d.tm_act : d.t13_act;
+    let s=0, c=0;
+    for(let j=0;j<nb;j++){
+      // Diff = actuel si disponible, sinon prévision
+      const val = (arrA[j]!=null&&arrN[j]!=null) ? arrA[j]-arrN[j]
+                : (arrP[j]!=null&&arrN[j]!=null) ? arrP[j]-arrN[j] : null;
+      if(val!=null){s+=val;c++;}
+    }
+    moyDiff[v.nom] = c ? +(s/c).toFixed(1) : null;
+  });
+
+  // ── En-têtes : 3 lignes ──
+  // Ligne 1 : noms de villes (fond coloré fort)
+  // Ligne 2 : colonnes N-2 / N-1 / Actuel / Prév / Diff / Moy diff
+  let h = '';
+
+  // Ligne 1 — noms de villes
+  h += '<tr style="position:sticky;top:64px;z-index:10">';
+  h += '<th rowspan="2" style="position:sticky;left:0;z-index:20;background:var(--navy3);width:60px;min-width:60px">Date</th>';
+  VILLES.forEach((v,i) => {
+    if(i>0) h += '<th class="sep" rowspan="2" style="position:sticky;background:var(--navy)"></th>';
+    h += `<th colspan="6" style="
+      background:#1F4E79;color:#fff;font-size:12px;font-weight:700;
+      letter-spacing:.8px;text-transform:uppercase;text-align:center;
+      padding:9px 6px;border-bottom:2px solid #2E75B6;
+      border-left:${i>0?'3px solid var(--navy)':'none'};
+      white-space:nowrap;
+    ">${v.label}</th>`;
+  });
+  h += '</tr>';
+
+  // Ligne 2 — sous-en-têtes colonnes
+  h += '<tr style="position:sticky;top:101px;z-index:9">';
+  VILLES.forEach((_,i) => {
+    const bl = i>0 ? 'border-left:3px solid var(--navy);' : '';
+    h += `<th class="sub" style="color:#93c5fd;background:var(--navy3);${bl}">${annee-2}</th>`;
+    h += `<th class="sub" style="color:#67e8f9;background:var(--navy3)">${annee-1}</th>`;
+    h += `<th class="sub" style="color:#c4b5fd;background:var(--navy3)">Actuel</th>`;
+    h += `<th class="sub" style="color:#fdba74;background:var(--navy3)">Prév.</th>`;
+    h += `<th class="sub" style="color:#f9a8d4;background:var(--navy3)">Diff.</th>`;
+    h += `<th class="sub" style="color:#f9a8d4;background:var(--navy3);font-size:9px">Moy∅</th>`;
+  });
+  h += '</tr>';
+
+  // Ligne 3 — Moyenne diff (résumé mensuel, une seule ligne dédiée)
+  h += '<tr style="background:rgba(244,114,182,.07);border-bottom:2px solid rgba(244,114,182,.25)">';
+  h += '<td class="date-cell" style="font-size:10px;color:var(--diff);font-weight:700;position:sticky;left:0;background:rgba(11,17,32,.95)">Moy ∅</td>';
+  VILLES.forEach((v,i) => {
+    if(i>0) h += '<td class="sep"></td>';
+    const m = moyDiff[v.nom];
+    const sign = m==null?'':m>0?'+':'';
+    const cls  = m==null?'neu':m>0?'pos':'neg';
+    h += `<td colspan="4" style="font-size:11px;font-family:'DM Mono',monospace"></td>`;
+    h += `<td style="font-size:11px"></td>`;
+    h += `<td class="col-moy ${cls}" style="font-weight:700;font-size:12px">
+            ${m!=null?sign+m:'—'}
+          </td>`;
+  });
+  h += '</tr>';
+
+  thead.innerHTML = h;
+
+  // ── Lignes données ──
+  let rows = '';
+  for (let j=0;j<nb;j++) {
+    const d    = new Date(annee, curMois-1, j+1);
+    const dow  = d.getDay();
+    const isWE = dow===0||dow===6;
+    const isToday = (d.toDateString()===today.toDateString());
+    const cls  = isToday?'today':isWE?'weekend':'';
+    const dLabel = `${JOURS[dow]} ${String(j+1).padStart(2,'0')}`;
+
+    rows += `<tr class="${cls}">`;
+    rows += `<td class="date-cell" style="position:sticky;left:0;background:${isToday?'rgba(30,20,10,.95)':isWE?'rgba(15,20,30,.95)':'rgba(11,17,32,.95)'}">${dLabel}</td>`;
+
+    VILLES.forEach((v,i) => {
+      if(i>0) rows += '<td class="sep"></td>';
+      const dd = allData[v.nom];
+      if (!dd) { rows += '<td colspan="6" style="color:var(--muted)">—</td>'; return; }
+
+      const n2   = isTmin ? dd.tm_n2[j]  : dd.t13_n2[j];
+      const n1   = isTmin ? dd.tm_n1[j]  : dd.t13_n1[j];
+      const act  = isTmin ? dd.tm_act[j] : dd.t13_act[j];
+      const prev = isTmin ? dd.tm_pr[j]  : dd.t13_pr[j];
+
+      // Différentiel : actuel vs N-1 en priorité, sinon prévision vs N-1
+      const diffVal = (act!=null&&n1!=null) ? act-n1
+                    : (prev!=null&&n1!=null) ? prev-n1 : null;
+      const diffStr = diffVal==null ? '—' : (diffVal>0?`+${diffVal}`:String(diffVal));
+      const diffCls = diffVal==null?'neu':diffVal>0?'pos':'neg';
+
+      // Moyenne diff (affichée une fois dans l'en-tête, ici on laisse vide)
+      const bl = i>0 ? 'border-left:3px solid var(--navy);' : '';
+      rows += `<td class="col-n2 ${heatClass(n2)}" style="${bl}">${n2??'—'}</td>`;
+      rows += `<td class="col-n1 ${heatClass(n1)}">${n1??'—'}</td>`;
+      rows += `<td class="col-act ${heatClass(act)}">${act??'—'}</td>`;
+      rows += `<td class="col-prev ${heatClass(prev)}">${prev??'—'}</td>`;
+      rows += `<td class="col-diff ${diffCls}">${diffStr}</td>`;
+      rows += `<td class="col-moy"></td>`;
+    });
+    rows += '</tr>';
+  }
+  tbody.innerHTML = rows;
+}
+
+// ─────────────────────────────────────────────────
+//  GRAPHIQUES
+// ─────────────────────────────────────────────────
+let currentChartVille = VILLES[0].nom;
+let currentChartLabel = VILLES[0].label;
+
+function buildCityButtons() {
+  const c = document.getElementById('cityBtns');
+  c.innerHTML = '';
+  VILLES.forEach(v => {
+    const btn = document.createElement('button');
+    btn.textContent = v.label;
+    btn.style.cssText = `padding:5px 14px;border-radius:6px;border:1px solid var(--border);
+      background:${v.nom===currentChartVille?'var(--navy4)':'var(--navy3)'};
+      color:${v.nom===currentChartVille?'var(--text)':'var(--muted)'};
+      cursor:pointer;font-family:'Syne',sans-serif;font-size:12px;
+      font-weight:${v.nom===currentChartVille?'600':'400'};transition:.15s;`;
+    btn.onclick = () => { updateChartCity(v.nom, v.label); buildCityButtons(); };
+    c.appendChild(btn);
+  });
+}
+
+function updateChartCity(nom, label) {
+  currentChartVille = nom;
+  currentChartLabel = label;
+  document.getElementById('chartCityLabel').textContent  = label;
+  document.getElementById('chartCityLabel2').textContent = label;
+  renderCharts();
+  buildCityButtons();
+}
+
+function destroyChart(id) {
+  if (charts[id]) { charts[id].destroy(); delete charts[id]; }
+}
+
+function renderCharts() {
+  buildCityButtons();
+  const nb = daysInMonth(curMois, curAnnee);
+  const labels = Array.from({length:nb},(_,j)=>j+1);
+  const d = allData[currentChartVille];
+
+  // ── Chart 13h ──
+  destroyChart('c13');
+  const ctx1 = document.getElementById('chart13h').getContext('2d');
+  if (d) {
+    charts['c13'] = new Chart(ctx1, {
+      type:'line',
+      data:{
+        labels,
+        datasets:[
+          {label:`${curAnnee-2}`,data:d.t13_n2,borderColor:'#3b82f6',backgroundColor:'transparent',borderWidth:1.5,pointRadius:0,tension:.3},
+          {label:`${curAnnee-1}`,data:d.t13_n1,borderColor:'#22d3ee',backgroundColor:'transparent',borderWidth:1.5,pointRadius:0,tension:.3},
+          {label:'Actuel',data:d.t13_act,borderColor:'#a78bfa',backgroundColor:'rgba(167,139,250,.1)',borderWidth:2,pointRadius:2,tension:.3},
+          {label:'Prévision',data:d.t13_pr,borderColor:'#fb923c',backgroundColor:'rgba(251,146,60,.08)',borderWidth:2,borderDash:[4,3],pointRadius:0,tension:.3},
+        ]
+      },
+      options: chartOpts('°C')
+    });
+  }
+
+  // ── Chart Min ──
+  destroyChart('cmin');
+  const ctx2 = document.getElementById('chartMin').getContext('2d');
+  if (d) {
+    charts['cmin'] = new Chart(ctx2, {
+      type:'line',
+      data:{
+        labels,
+        datasets:[
+          {label:`${curAnnee-2}`,data:d.tm_n2,borderColor:'#3b82f6',backgroundColor:'transparent',borderWidth:1.5,pointRadius:0,tension:.3},
+          {label:`${curAnnee-1}`,data:d.tm_n1,borderColor:'#22d3ee',backgroundColor:'transparent',borderWidth:1.5,pointRadius:0,tension:.3},
+          {label:'Actuel',data:d.tm_act,borderColor:'#a78bfa',backgroundColor:'rgba(167,139,250,.1)',borderWidth:2,pointRadius:2,tension:.3},
+          {label:'Prévision',data:d.tm_pr,borderColor:'#fb923c',backgroundColor:'rgba(251,146,60,.08)',borderWidth:2,borderDash:[4,3],pointRadius:0,tension:.3},
+        ]
+      },
+      options: chartOpts('°C')
+    });
+  }
+
+  // ── Chart Diff (barres) ──
+  destroyChart('cdiff');
+  const ctx3 = document.getElementById('chartDiff').getContext('2d');
+  const diffData = VILLES.map(v => {
+    const dd = allData[v.nom]; if(!dd) return null;
+    let s=0,c=0;
+    for(let j=0;j<nb;j++){
+      if(dd.t13_pr[j]!=null&&dd.t13_n1[j]!=null){s+=dd.t13_pr[j]-dd.t13_n1[j];c++;}
+    }
+    return c?+(s/c).toFixed(1):null;
+  });
+  charts['cdiff'] = new Chart(ctx3, {
+    type:'bar',
+    data:{
+      labels: VILLES.map(v=>v.label),
+      datasets:[{
+        label:'Diff. moy (prév - N-1)',
+        data: diffData,
+        backgroundColor: diffData.map(v=>v==null?'#475569':v>0?'rgba(248,113,113,.7)':'rgba(52,211,153,.7)'),
+        borderRadius:5,
+      }]
+    },
+    options:{
+      ...chartOpts('°C'),
+      indexAxis:'y',
+      plugins:{...chartOpts('°C').plugins, legend:{display:false}},
+    }
+  });
+
+  // ── Heatmap barres (prévisions par ville) ──
+  destroyChart('cheat');
+  const ctx4 = document.getElementById('chartHeat').getContext('2d');
+  const heatDatasets = VILLES.map((v,i) => {
+    const dd = allData[v.nom];
+    const colors=['#3b82f6','#22d3ee','#a78bfa','#fb923c','#f472b6','#34d399','#fbbf24'];
+    return {
+      label: v.label,
+      data: dd ? dd.t13_pr : Array(nb).fill(null),
+      borderColor: colors[i],
+      backgroundColor:'transparent',
+      borderWidth:1.5,
+      pointRadius:0,
+      tension:.3,
+    };
+  });
+  charts['cheat'] = new Chart(ctx4, {
+    type:'line',
+    data:{labels, datasets:heatDatasets},
+    options: chartOpts('°C')
+  });
+}
+
+function chartOpts(unit) {
+  return {
+    responsive:true,
+    maintainAspectRatio:false,
+    interaction:{mode:'index',intersect:false},
+    plugins:{
+      legend:{
+        labels:{color:'#64748b',font:{size:10,family:"'DM Mono'"}, boxWidth:12, padding:12}
+      },
+      tooltip:{
+        backgroundColor:'#1c2a3e',
+        borderColor:'rgba(255,255,255,.1)',
+        borderWidth:1,
+        titleColor:'#e2e8f0',
+        bodyColor:'#94a3b8',
+        padding:10,
+        callbacks:{
+          label:ctx=>`${ctx.dataset.label}: ${ctx.raw}${unit??''}`
+        }
+      }
+    },
+    scales:{
+      x:{ticks:{color:'#475569',font:{size:10,family:"'DM Mono'"}, maxTicksLimit:15},
+         grid:{color:'rgba(255,255,255,.04)'}},
+      y:{ticks:{color:'#475569',font:{size:10,family:"'DM Mono'"},
+                callback:v=>`${v}°`},
+         grid:{color:'rgba(255,255,255,.04)'}}
+    }
+  };
+}
+
+// ─────────────────────────────────────────────────
+//  TABS
+// ─────────────────────────────────────────────────
+function switchTab(t) {
+  ['t13','tmin','chart'].forEach(id => {
+    document.getElementById(`tab-${id}`).classList.remove('active');
+    const v = document.getElementById(`view-${id==='t13'?'t13':'t13'}`)
+    // handle naming
+  });
+  document.querySelectorAll('.tab').forEach(el=>el.classList.remove('active'));
+  document.getElementById(`tab-${t}`).classList.add('active');
+  document.getElementById('view-t13').style.display   = t==='t13'   ?'block':'none';
+  document.getElementById('view-tmin').style.display  = t==='tmin'  ?'block':'none';
+  document.getElementById('view-chart').style.display = t==='chart' ?'block':'none';
+}
+
+// ─────────────────────────────────────────────────
+//  EXPORT EXCEL — structure identique au modèle
+// ─────────────────────────────────────────────────
+function exportExcel() {
+  const btn = document.getElementById('excelBtn');
+  const ico = document.getElementById('xlsxIcon');
+  btn.style.opacity = '.6';
+  ico.textContent = '…';
+
+  const nb    = daysInMonth(curMois, curAnnee);
+  const annee = curAnnee;
+  const n2    = annee - 2;
+  const n1    = annee - 1;
+  const nomMois = NOM_MOIS[curMois - 1].toLowerCase();
+
+  // ── Couleurs ──
+  const C = {
+    headerVille:  { fgColor: { rgb: '1F4E79' } },
+    headerSub:    { fgColor: { rgb: '2E75B6' } },
+    anneeHist:    { fgColor: { rgb: 'D6E4F0' } },
+    anneeCour:    { fgColor: { rgb: 'E2EFDA' } },
+    prevision:    { fgColor: { rgb: 'FFF2CC' } },
+    diff:         { fgColor: { rgb: 'FCE4D6' } },
+    white:        { fgColor: { rgb: 'FFFFFF' } },
+    dateCol:      { fgColor: { rgb: 'F2F2F2' } },
+  };
+
+  const fontWhiteBold = { bold: true, color: { rgb: 'FFFFFF' }, name: 'Arial', sz: 10 };
+  const fontBold      = { bold: true, name: 'Arial', sz: 10 };
+  const fontNormal    = { name: 'Arial', sz: 10 };
+  const fontDiff      = { bold: true, name: 'Arial', sz: 10, color: { rgb: '8B0000' } };
+
+  const borderThin = {
+    top:    { style: 'thin', color: { rgb: 'BFBFBF' } },
+    bottom: { style: 'thin', color: { rgb: 'BFBFBF' } },
+    left:   { style: 'thin', color: { rgb: 'BFBFBF' } },
+    right:  { style: 'thin', color: { rgb: 'BFBFBF' } },
+  };
+
+  const alignCenter = { horizontal: 'center', vertical: 'center' };
+
+  // ── Constructeur de feuille ──
+  function buildSheet(typeKey) {
+    // typeKey: 't13h' ou 'tmin'
+    const isTmin = typeKey === 'tmin';
+
+    // Chaque groupe ville = 7 colonnes (Date|N-2|N-1|Actuel|Prév|Diff|Moy) + 1 colonne vide
+    // Colonnes: A=0, B=1 … 7 villes × 8 = 56 colonnes
+    const ws = {};
+    const merges = [];
+    const COLS_PER_CITY = 8; // 7 data + 1 séparateur
+
+    // ── Ligne 1 : En-têtes villes ──
+    VILLES.forEach((v, vi) => {
+      const colStart = vi * COLS_PER_CITY;
+      const cellRef  = XLSX.utils.encode_cell({ r: 0, c: colStart });
+      ws[cellRef] = {
+        v: v.label,
+        t: 's',
+        s: {
+          fill: C.headerVille,
+          font: fontWhiteBold,
+          alignment: alignCenter,
+          border: borderThin,
+        }
+      };
+      // Fusion sur 7 colonnes (0..6)
+      merges.push({ s: { r: 0, c: colStart }, e: { r: 0, c: colStart + 6 } });
+    });
+
+    // ── Ligne 2 : Sous-en-têtes colonnes ──
+    const subHeaders  = ['', String(n2), String(n1), String(annee), 'prévision', 'différentiel', 'moyenne différentiel'];
+    const subColors   = [C.headerVille, C.anneeHist, C.anneeHist, C.anneeCour, C.prevision, C.diff, C.diff];
+    const subFonts    = [fontWhiteBold, fontBold, fontBold, fontBold, fontBold, fontBold, fontBold];
+
+    VILLES.forEach((v, vi) => {
+      const colStart = vi * COLS_PER_CITY;
+      subHeaders.forEach((h, hi) => {
+        const cellRef = XLSX.utils.encode_cell({ r: 1, c: colStart + hi });
+        ws[cellRef] = {
+          v: h,
+          t: 's',
+          s: {
+            fill: subColors[hi],
+            font: subFonts[hi],
+            alignment: alignCenter,
+            border: borderThin,
+          }
+        };
+      });
+    });
+
+    // ── Lignes données (lignes 3 à 3+nb) ──
+    // Calcul des moyennes diff par ville (actuel en priorité, sinon prévision)
+    const moysDiff = VILLES.map(v => {
+      const dd = allData[v.nom]; if (!dd) return null;
+      const arrP = isTmin ? dd.tm_pr  : dd.t13_pr;
+      const arrN = isTmin ? dd.tm_n1  : dd.t13_n1;
+      const arrA = isTmin ? dd.tm_act : dd.t13_act;
+      let s = 0, c = 0;
+      for (let j = 0; j < nb; j++) {
+        const val = (arrA[j] != null && arrN[j] != null) ? arrA[j] - arrN[j]
+                  : (arrP[j] != null && arrN[j] != null) ? arrP[j] - arrN[j] : null;
+        if (val != null) { s += val; c++; }
+      }
+      return c ? +(s / c).toFixed(1) : null;
+    });
+
+    for (let j = 0; j < nb; j++) {
+      const rowIdx = j + 2; // ligne Excel (0-indexed)
+      const dateObj = new Date(annee, curMois - 1, j + 1);
+      const dow  = ['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'][dateObj.getDay()];
+      const dateStr = `${dow} ${String(j+1).padStart(2,'0')}/${String(curMois).padStart(2,'0')}`;
+      const isWE = dateObj.getDay() === 0 || dateObj.getDay() === 6;
+      const rowBg = isWE ? { fgColor: { rgb: 'F5F5F5' } } : { fgColor: { rgb: 'FFFFFF' } };
+
+      VILLES.forEach((v, vi) => {
+        const colStart = vi * COLS_PER_CITY;
+        const dd = allData[v.nom];
+
+        const n2Val  = dd ? (isTmin ? dd.tm_n2[j]  : dd.t13_n2[j])  : null;
+        const n1Val  = dd ? (isTmin ? dd.tm_n1[j]  : dd.t13_n1[j])  : null;
+        const actVal = dd ? (isTmin ? dd.tm_act[j] : dd.t13_act[j]) : null;
+        const prVal  = dd ? (isTmin ? dd.tm_pr[j]  : dd.t13_pr[j])  : null;
+
+        // Diff = actuel - N1, ou prévision - N1 si pas encore de réel
+        const diffNum = (actVal != null && n1Val != null) ? actVal - n1Val
+                       :(prVal  != null && n1Val != null) ? prVal  - n1Val
+                       : null;
+
+        // Colonne 0 : Date
+        ws[XLSX.utils.encode_cell({r: rowIdx, c: colStart})] = {
+          v: dateStr, t: 's',
+          s: { fill: C.dateCol, font: { bold: true, name:'Arial', sz:10 }, alignment: alignCenter, border: borderThin }
+        };
+
+        // Colonne 1 : N-2
+        ws[XLSX.utils.encode_cell({r: rowIdx, c: colStart+1})] = {
+          v: n2Val ?? '', t: n2Val != null ? 'n' : 's',
+          s: { fill: C.anneeHist, font: fontNormal, alignment: alignCenter, border: borderThin }
+        };
+
+        // Colonne 2 : N-1
+        ws[XLSX.utils.encode_cell({r: rowIdx, c: colStart+2})] = {
+          v: n1Val ?? '', t: n1Val != null ? 'n' : 's',
+          s: { fill: C.anneeHist, font: fontNormal, alignment: alignCenter, border: borderThin }
+        };
+
+        // Colonne 3 : Actuel
+        ws[XLSX.utils.encode_cell({r: rowIdx, c: colStart+3})] = {
+          v: actVal ?? '', t: actVal != null ? 'n' : 's',
+          s: { fill: C.anneeCour, font: { ...fontNormal, bold: actVal != null }, alignment: alignCenter, border: borderThin }
+        };
+
+        // Colonne 4 : Prévision
+        ws[XLSX.utils.encode_cell({r: rowIdx, c: colStart+4})] = {
+          v: prVal ?? '', t: prVal != null ? 'n' : 's',
+          s: { fill: C.prevision, font: { ...fontNormal, bold: prVal != null }, alignment: alignCenter, border: borderThin }
+        };
+
+        // Colonne 5 : Différentiel
+        const diffColor = diffNum == null ? {} : diffNum > 0
+          ? { font: { bold:true, name:'Arial', sz:10, color:{ rgb:'C00000' } } }
+          : { font: { bold:true, name:'Arial', sz:10, color:{ rgb:'375623' } } };
+        ws[XLSX.utils.encode_cell({r: rowIdx, c: colStart+5})] = {
+          v: diffNum ?? '', t: diffNum != null ? 'n' : 's',
+          s: { fill: C.diff, ...diffColor, alignment: alignCenter, border: borderThin }
+        };
+
+        // Colonne 6 : Moyenne diff (seulement ligne 1 du mois)
+        const moyVal = j === 0 ? moysDiff[vi] : null;
+        ws[XLSX.utils.encode_cell({r: rowIdx, c: colStart+6})] = {
+          v: moyVal ?? '', t: moyVal != null ? 'n' : 's',
+          s: { fill: C.diff, font: { bold: j===0, name:'Arial', sz:10 }, alignment: alignCenter, border: borderThin }
+        };
+      });
+    }
+
+    // ── Largeurs colonnes ──
+    const colWidths = [];
+    VILLES.forEach(() => {
+      colWidths.push({wch:10}); // Date
+      colWidths.push({wch:6});  // N-2
+      colWidths.push({wch:6});  // N-1
+      colWidths.push({wch:7});  // Actuel
+      colWidths.push({wch:7});  // Prévision
+      colWidths.push({wch:11}); // Diff
+      colWidths.push({wch:16}); // Moy
+      colWidths.push({wch:2});  // Séparateur
+    });
+
+    ws['!cols']   = colWidths;
+    ws['!merges'] = merges;
+    ws['!ref']    = XLSX.utils.encode_range({
+      s: { r:0, c:0 },
+      e: { r: nb+1, c: VILLES.length * COLS_PER_CITY - 1 }
+    });
+
+    // Hauteurs lignes
+    const rowH = [{ hpx: 22 }, { hpx: 20 }];
+    for (let j = 0; j < nb; j++) rowH.push({ hpx: 18 });
+    ws['!rows'] = rowH;
+
+    return ws;
+  }
+
+  // ── Construire le workbook ──
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, buildSheet('t13h'), 'temp 13h');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[]]), 'graphique temp13h');
+  XLSX.utils.book_append_sheet(wb, buildSheet('tmin'), 'temp min');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[]]), 'graphique temp min');
+
+  // ── Téléchargement ──
+  const fileName = `recap_météo_${nomMois}_${annee}.xlsx`;
+  XLSX.writeFile(wb, fileName);
+
+  btn.style.opacity = '1';
+  ico.textContent = '↓';
+}
+
+// ─────────────────────────────────────────────────
+//  START
+// ─────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>
